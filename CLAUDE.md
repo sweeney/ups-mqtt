@@ -80,7 +80,8 @@ for t in scripts/test/*_test.sh; do bash "$t"; done   # script tests (CI runs th
   every poll and is never suppressed by a telemetry failure; a power cut is the
   one event this daemon exists to report. A fresh process does not know
   whether the topic is clear (a predecessor may have died mid-outage, e.g. the
-  host lost power), so the first poll on mains clears it unconditionally.
+  host lost power), so the first poll on mains clears it unconditionally
+  (a `WAIT` reading is not on mains: see the WAIT bullet below).
   `TestRestartAfterOutage_*` replays that against the Riello fixture with
   `FakePublisher.Retained` standing in for the broker, and
   `TestReplay_RunToEmpty_2026_11_18` against the device's own recorded bytes
@@ -156,7 +157,7 @@ for t in scripts/test/*_test.sh; do bash "$t"; done   # script tests (CI runs th
   `publisher.UnreachableState`): repeated every poll and on a reconnect, the
   first reading after it published at once. Its times are anchored on the
   tracker's monotonic clock (`Tracker.Mono`/`WallAt`), and it publishes
-  `nut.Cause` (upsd's code, else timeout/refused/unreachable), never the
+  `nut.Cause` (WAIT, upsd's code, else timeout/refused/unreachable), never the
   error, which names upsd's address and a new local port after each failed
   re-dial. With `mqtt.retained` on it clears the retained `computed/*` once an
   episode (unknown is absent; they carry no timestamp); `outage` is left
@@ -202,6 +203,13 @@ for t in scripts/test/*_test.sh; do bash "$t"; done   # script tests (CI runs th
   `metrics.Implausible` lists what was dropped, logged on change at most
   once a poll interval. The Riello's driver began sending 3434 % and 38
   days of runtime after an outage.
+- A whole reading can be unknown too: upsd answers `ups.status: WAIT` while
+  its driver has not yet read the UPS (for a few seconds after a replug, a
+  driver restart or a boot), and `metrics` would read the absent `OB`/`LB` as
+  on mains. Both poll paths go through `readUPS`, which refuses it
+  (`nut.CheckReading`, `nut.ErrDriverWaiting`), so it is a failed sample:
+  not tracked, not published, unreachable with cause `WAIT` if it lasts a
+  poll interval (#36, `cmd/ups-mqtt/wait_test.go`).
 - Any comparison against a numeric NUT value must parse to float first. The
   textual form is not stable across drivers, NUT versions and client
   implementations; string matching silently failed against real hardware once

@@ -43,6 +43,17 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "required command not found in PATH: $1"
 }
 
+# not_serving_yet STATUS: whether upsc's answer for ups.status is not yet a
+# reading: an error (stale, driver not connected), nothing, or WAIT, which
+# upsd gives while a driver it has just started has not read the UPS (#36).
+# A WAIT is what follows a kickstart, so it is a reason to wait, not success.
+not_serving_yet() {
+  case "$1" in
+    *stale*|*"not connected"*|*"Driver not"*|""|WAIT) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 ups_on_usb() {   # returns 0 if the CyberPower is enumerated on the USB bus
   ioreg -p IOUSB -w0 -l 2>/dev/null | grep -q "\"idVendor\" = ${UPS_VENDOR_ID}"
 }
@@ -226,13 +237,11 @@ do_verify() {
   local tries=10 status=""
   while (( tries-- > 0 )); do
     status="$(upsc "$UPS_NAME" ups.status 2>&1 || true)"
-    case "$status" in
-      *stale*|*"not connected"*|*"Driver not"*|"") sleep 3 ;;
-      *) break ;;
-    esac
+    not_serving_yet "$status" || break
+    sleep 3
   done
 
-  if [[ -z "$status" || "$status" == *stale* || "$status" == *"not connected"* || "$status" == *"Driver not"* ]]; then
+  if not_serving_yet "$status"; then
     die "UPS is on USB but NUT still not serving data (last: '${status}'). Try again in a few seconds or check /opt/homebrew/var/log/nut-driver.log"
   fi
 

@@ -1,6 +1,7 @@
 package nut
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -147,4 +148,25 @@ func VarsToMap(vars []Variable) map[string]string {
 		}
 	}
 	return m
+}
+
+// ErrDriverWaiting is a reading that is not one: ups.status WAIT, which upsd
+// gives while its driver has not yet read the UPS, for a few seconds after the
+// driver (re)connects to it (after a replug, a driver restart, a boot).  It
+// carries nothing real, and metrics would read the absence of OB and LB as on
+// mains, low battery clear: published, it says "on mains" with no reading
+// behind it, and tracked, it ends an outage in progress.  So it is a failed
+// poll, not a reading.
+var ErrDriverWaiting = errors.New("ups.status is WAIT: the driver has not read the UPS yet")
+
+// CheckReading returns ErrDriverWaiting when vars is upsd's WAIT placeholder,
+// else nil.  Only a status of exactly WAIT counts; a status with other tokens
+// came from the device.
+func CheckReading(vars []Variable) error {
+	for _, v := range vars {
+		if v.Name == "ups.status" && strings.TrimSpace(v.Value) == "WAIT" {
+			return ErrDriverWaiting
+		}
+	}
+	return nil
 }

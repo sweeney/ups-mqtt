@@ -180,7 +180,7 @@ loop:
 // change of power state, or a poll interval since the last one.  Otherwise
 // it only keeps the outage tracker current (its lowest battery charge).
 func (d *daemon) sample(now time.Time, force bool) {
-	vars, err := d.poller.Poll()
+	vars, err := readUPS(d.poller, d.cfg.NUT.UPSName)
 	if err != nil {
 		d.logPollError(now, err)
 		d.noteUnreachable(now, err, force)
@@ -426,12 +426,30 @@ var startupBackoff = retry.Backoff{Initial: time.Second, Max: 60 * time.Second}
 // Both halves are attempted on every poll and their errors returned together,
 // so a failure in one is never hidden by the other.
 func doPoll(poller nut.Poller, pub publisher.Publisher, cfg *config.Config, outage *outageState) error {
-	vars, err := poller.Poll()
+	vars, err := readUPS(poller, cfg.NUT.UPSName)
 	if err != nil {
 		return fmt.Errorf("polling NUT: %w", err)
 	}
 	varMap := nut.VarsToMap(vars)
 	return publishSample(varMap, metrics.Compute(varMap), pub, cfg, outage)
+}
+
+// readUPS reads the UPS once.  upsd's WAIT placeholder, given while its
+// driver has not yet read the UPS, is a failed read, not a reading
+// (nut.CheckReading): taken for one it publishes "on mains" with nothing
+// behind it, and tracked it ends an outage in progress (#36).  As a failure
+// it is logged, held back as a brief failure is, and published as
+// unreachable, cause WAIT, if it lasts.  Its error names ups, as the
+// client's own do, so the log says which driver is waiting.
+func readUPS(poller nut.Poller, ups string) ([]nut.Variable, error) {
+	vars, err := poller.Poll()
+	if err != nil {
+		return nil, err
+	}
+	if err := nut.CheckReading(vars); err != nil {
+		return nil, fmt.Errorf("reading %q: %w", ups, err)
+	}
+	return vars, nil
 }
 
 // publishSample publishes one reading: the outage message first, then the
