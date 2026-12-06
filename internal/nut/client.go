@@ -210,8 +210,8 @@ func protocolError(line string) error {
 }
 
 // Cause reduces a failed poll to a stable, coarse code that is safe to
-// publish: upsd's code when it sent one, else "timeout", "refused" or
-// "unreachable".  The error itself names upsd's address and, after a failed
+// publish: "WAIT" for ErrDriverWaiting, upsd's code when it sent one, else
+// "timeout", "refused" or "unreachable".  The error itself names upsd's address and, after a failed
 // re-dial, a new local port every time; keep it for the log.  The first
 // failure decides, since Poll wraps it and only describes the re-dial's.
 func Cause(err error) string {
@@ -221,6 +221,8 @@ func Cause(err error) string {
 	var pe *ProtocolError
 	var ne net.Error
 	switch {
+	case errors.Is(err, ErrDriverWaiting):
+		return "WAIT"
 	case errors.As(err, &pe):
 		return pe.Code
 	case errors.As(err, &ne) && ne.Timeout():
