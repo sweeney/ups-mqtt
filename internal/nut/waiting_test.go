@@ -29,7 +29,7 @@ func TestCheckReading(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := CheckReading(c.vars); !errors.Is(got, c.want) || (c.want == nil && got != nil) {
+			if got := CheckReading(c.vars); !errors.Is(got, c.want) {
 				t.Errorf("CheckReading = %v, want %v", got, c.want)
 			}
 		})
@@ -37,7 +37,13 @@ func TestCheckReading(t *testing.T) {
 }
 
 // Through the real protocol: upsd answers LIST VAR normally, so Poll
-// succeeds; it is the reading that is not one.
+// succeeds; it is the reading that is not one.  These lines are not a
+// capture.  What is known of the real answer is the state ups-mqtt published
+// from it on 2026-11-23, whose variables were only {"ups.status":"WAIT"}
+// after driver.* was filtered out (publisher.noisyVariableFamilies), so the
+// driver.* lines here are a guess at what was dropped.  A real capture would
+// need the driver restarted on the host while LIST VAR is polled; replace
+// these with it when one is taken (testdata/live-tests/<date>/).
 func TestCheckReading_ThroughPoll(t *testing.T) {
 	s := newFakeUPSD(t)
 	s.Lines = []string{
