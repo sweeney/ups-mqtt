@@ -122,7 +122,7 @@ and sent at once after a reconnect. Like the snapshot, it is retained if
 | Field | Meaning |
 |-------|---------|
 | `unreachable_since` | The first failed sample. It is the same instant in every message of one episode, so it can be used to deduplicate alerts. Like the outage times it is measured on the monotonic clock, so a clock sync during the failure corrects it; trust it as far as `clock_synced` says. |
-| `cause` | `WAIT` while the driver has not yet read the UPS (below); upsd's error code when it sent one (`DRIVER-NOT-CONNECTED` and `DATA-STALE` are the driver's, so the UPS itself; `ACCESS-DENIED` and `UNKNOWN-UPS` are configuration), else `timeout`, `refused` or `unreachable` for the network. It is stable for as long as the failure is. The full error, which names upsd's address, is in the daemon's log. |
+| `cause` | `WAIT` while the driver has not yet read the UPS (below); upsd's error code when it sent one (`DRIVER-NOT-CONNECTED` and `DATA-STALE` are the driver's, so the UPS itself; `ACCESS-DENIED` and `UNKNOWN-UPS` are configuration), else `timeout`, `refused` or `unreachable` for the network. It is stable for as long as the failure is, but can change within an episode: a UPS plugged back in goes from `DRIVER-NOT-CONNECTED` to `WAIT` before its first reading. Deduplicate on `unreachable_since` alone. The full error, which names upsd's address, is in the daemon's log. |
 
 There is no reading, so there are no `variables` or `computed`.
 
