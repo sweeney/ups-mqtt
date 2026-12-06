@@ -82,9 +82,10 @@ func TestSample_WaitAfterUnreachableIsNotAReading(t *testing.T) {
 	if ss[3]["cause"] != "WAIT" || ss[3]["unreachable_since"] != ss[1]["unreachable_since"] {
 		t.Errorf("unreachable during WAIT = %v, want cause WAIT and the episode's unreachable_since %v", ss[3], ss[1]["unreachable_since"])
 	}
-	// The real reading went out at once, not at the next poll.
-	if last := pub.Messages[len(pub.Messages)-1]; d.lastPublish != t0.Add(34*time.Second) {
-		t.Errorf("last publish at %v (%s), want at the OL sample", d.lastPublish.Sub(t0), last.Topic)
+	// The real reading went out at once, not at the next poll: the last
+	// unreachable state was at 32 s, so a publish at 34 s is the forced one.
+	if d.lastPublish != t0.Add(34*time.Second) {
+		t.Errorf("last publish at %v, want at the OL sample, 34s", d.lastPublish.Sub(t0))
 	}
 	// No computed value was published from WAIT.
 	for _, m := range pub.Messages {
@@ -216,9 +217,10 @@ func TestSample_BriefWaitPublishesNothing(t *testing.T) {
 	if n := len(pub.Messages) - before; n != 0 {
 		t.Errorf("published %d messages on a brief WAIT", n)
 	}
+	// One line, naming the UPS as the client's own errors do and saying why.
 	got := lines(logs, "poll error")
-	if len(got) != 1 || !strings.Contains(got[0], "WAIT") {
-		t.Errorf("poll errors logged = %q, want one naming WAIT", got)
+	if len(got) != 1 || !strings.Contains(got[0], `reading "cyberpower": ups.status is WAIT`) {
+		t.Errorf("poll errors logged = %q, want one naming the UPS and WAIT", got)
 	}
 	for at := 6 * time.Second; at <= 10*time.Second; at += 2 * time.Second {
 		feed(d, clk, t0, at, reading("OL", "100"))
@@ -250,8 +252,8 @@ func TestSample_LongWaitIsUnreachable(t *testing.T) {
 func TestDoPoll_WaitIsAnError(t *testing.T) {
 	pub := &publisher.FakePublisher{}
 	err := doPoll(&nut.FakePoller{Variables: waiting()}, pub, rielloCfg, newOutageState())
-	if !errors.Is(err, nut.ErrDriverWaiting) {
-		t.Errorf("doPoll = %v, want ErrDriverWaiting", err)
+	if !errors.Is(err, nut.ErrDriverWaiting) || !strings.Contains(err.Error(), `reading "iplug"`) {
+		t.Errorf("doPoll = %v, want ErrDriverWaiting naming the UPS", err)
 	}
 	if len(pub.Messages) != 0 {
 		t.Errorf("published %d messages from WAIT", len(pub.Messages))
