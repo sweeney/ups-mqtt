@@ -156,7 +156,7 @@ for t in scripts/test/*_test.sh; do bash "$t"; done   # script tests (CI runs th
   `publisher.UnreachableState`): repeated every poll and on a reconnect, the
   first reading after it published at once. Its times are anchored on the
   tracker's monotonic clock (`Tracker.Mono`/`WallAt`), and it publishes
-  `nut.Cause` (upsd's code, else timeout/refused/unreachable), never the
+  `nut.Cause` (WAIT, upsd's code, else timeout/refused/unreachable), never the
   error, which names upsd's address and a new local port after each failed
   re-dial. With `mqtt.retained` on it clears the retained `computed/*` once an
   episode (unknown is absent; they carry no timestamp); `outage` is left
@@ -189,6 +189,12 @@ for t in scripts/test/*_test.sh; do bash "$t"; done   # script tests (CI runs th
   `*float64`, and nil means the UPS cannot report it. A nil metric publishes no
   `computed/` topic and is omitted from the JSON. Never substitute 0 — a
   retained `battery_runtime_mins: 0` reads downstream as a flat battery.
+  A whole reading can be unknown too: upsd answers `ups.status: WAIT` while
+  its driver has not yet read the UPS, and `metrics` would read the absent
+  `OB`/`LB` as on mains. Both poll paths go through `readUPS`, which refuses
+  it (`nut.CheckReading`, `nut.ErrDriverWaiting`), so it is a failed sample:
+  not tracked, not published, unreachable with cause `WAIT` if it lasts a
+  poll interval (#36, `cmd/ups-mqtt/wait_test.go`).
   The same goes for a device that sends a constant 0 for something it does not
   measure: `nut.unimplementedVariables` drops those, keyed on `driver.name` and
   optionally the model, because a zero cannot be told from a reading by value.

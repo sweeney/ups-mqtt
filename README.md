@@ -101,8 +101,9 @@ stamped meanwhile, after the power returns, among older retained values (see
 #### When the UPS cannot be read
 
 `ups_reachable` is `true` on every snapshot. If NUT has failed for a whole
-poll interval (upsd down, or its driver reporting `DRIVER-NOT-CONNECTED` or
-`DATA-STALE` because the UPS has left the USB bus), the state topic carries
+poll interval (upsd down, its driver reporting `DRIVER-NOT-CONNECTED` or
+`DATA-STALE` because the UPS has left the USB bus, or `ups.status` stuck at
+`WAIT`, below), the state topic carries
 this instead. It is repeated every poll interval in place of the heartbeat,
 and sent at once after a reconnect. Like the snapshot, it is retained if
 `mqtt.retained` is set, at the telemetry QoS:
@@ -121,12 +122,13 @@ and sent at once after a reconnect. Like the snapshot, it is retained if
 | Field | Meaning |
 |-------|---------|
 | `unreachable_since` | The first failed sample. It is the same instant in every message of one episode, so it can be used to deduplicate alerts. Like the outage times it is measured on the monotonic clock, so a clock sync during the failure corrects it; trust it as far as `clock_synced` says. |
-| `cause` | upsd's error code when it sent one (`DRIVER-NOT-CONNECTED` and `DATA-STALE` are the driver's, so the UPS itself; `ACCESS-DENIED` and `UNKNOWN-UPS` are configuration), else `timeout`, `refused` or `unreachable` for the network. It is stable for as long as the failure is. The full error, which names upsd's address, is in the daemon's log. |
+| `cause` | `WAIT` while the driver has not yet read the UPS (below); upsd's error code when it sent one (`DRIVER-NOT-CONNECTED` and `DATA-STALE` are the driver's, so the UPS itself; `ACCESS-DENIED` and `UNKNOWN-UPS` are configuration), else `timeout`, `refused` or `unreachable` for the network. It is stable for as long as the failure is. The full error, which names upsd's address, is in the daemon's log. |
 
 There is no reading, so there are no `variables` or `computed`.
 
 - **Short failures:** a failure shorter than a poll interval (a upsd restart, a re-dial) publishes nothing.
 - **Recovery:** the first reading after NUT answers again is published at once, not at the next poll.
+- **`WAIT` is not a reading.** For a few seconds after the driver connects to the UPS (a replug, a driver restart, a boot), upsd answers `ups.status: WAIT` and nothing the driver has read. Taken for a reading it would say on mains, low battery clear, with nothing behind it, and end an outage in progress. So it counts as a failed sample: a brief one publishes nothing, and one that lasts a poll interval is published here with `cause: "WAIT"`. The first state after recovery is always a real reading.
 - **`computed/*`:** with `mqtt.retained` on, these topics are cleared once an episode (an empty retained payload), since they carry no timestamp and unknown is absent. The next reading publishes them again.
 - **`outage`:** left as it was. It is an event, and clearing it without a reading would say the power is back, so a retained outage stays asserted.
 
