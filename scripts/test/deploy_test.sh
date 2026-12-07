@@ -77,7 +77,7 @@ check "install-unit: staging removed"   '[[ -z "$(ls -A "$WORK/tmp")" ]]'
 check "install-unit: exit 0"            '[[ $CODE == 0 ]]'
 check "install-unit: ships, then ssh -t" '[[ $CALLS == "$SCP_CALL"$'"'"'\n'"'"'"$SSH_CALL" ]]'
 check "install-unit: builds nothing"    '[[ $CALLS != *"== go"* ]]'
-check "install-unit: ships all three"   '[[ "$(ls "$WORK/shipped" | tr "\n" " ")" == "install-sudoers.sh install-unit.sh ups-mqtt.service " ]]'
+check "install-unit: ships all four"    '[[ "$(ls "$WORK/shipped" | tr "\n" " ")" == "install-sudoers.sh install-unit.sh install-upsmon.sh ups-mqtt.service " ]]'
 check "  …the repo's unit, unchanged"    'cmp -s "$WORK/shipped/ups-mqtt.service" "$REPO/ups-mqtt.service"'
 
 run --host pi@host --install-unit
@@ -96,6 +96,17 @@ check "install-unit: scp fails, no ssh" '[[ $CODE != 0 && $CALLS != *"== ssh"* ]
 run --install-sudoers --host pi@host
 check "install-sudoers: ships, ssh -t"  '[[ $CODE == 0 && $CALLS == "$SCP_CALL"$'"'"'\n== ssh\n-t\npi@host\nsudo bash ~/ups-mqtt/setup/install-sudoers.sh'"'"' ]]'
 
+# ── --install-upsmon: NUT's upsmon, so the host shuts down on low battery ─
+run --install-upsmon --host pi@host
+check "install-upsmon: ships, ssh -t"   '[[ $CODE == 0 && $CALLS == "$SCP_CALL"$'"'"'\n== ssh\n-t\npi@host\nsudo bash ~/ups-mqtt/setup/install-upsmon.sh'"'"' ]]'
+check "  …the repo's installer"         'cmp -s "$WORK/shipped/install-upsmon.sh" "$REPO/scripts/install-upsmon.sh"'
+
+# --check with an installer runs that installer's own --check, read-only.
+run --install-upsmon --check --host pi@host
+check "install + --check: passed on"    '[[ $CODE == 0 && $CALLS == *"sudo bash ~/ups-mqtt/setup/install-upsmon.sh --check" ]]'
+run --check --install-unit --site b
+check "  …for any installer"            '[[ $CODE == 0 && $CALLS == *"sudo bash ~/ups-mqtt/setup/install-unit.sh --check" ]]'
+
 run --install-sudoers --install-unit --host pi@host
 check "two installs: exit 2, no calls"  '[[ $CODE == 2 && $OUT == *"one --install-* at a time"* && -z $CALLS ]]'
 
@@ -108,7 +119,7 @@ check "two installs: exit 2, no calls"  '[[ $CODE == 2 && $OUT == *"one --instal
 FULL="$WORK/full"
 mkdir -p "$FULL/scripts" "$FULL/bin"
 cp "$REPO/deploy.sh" "$REPO/deploy-sites.sh" "$REPO/ups-mqtt.service" "$FULL/"
-cp "$REPO/scripts/install-unit.sh" "$REPO/scripts/install-sudoers.sh" "$FULL/scripts/"
+cp "$REPO/scripts/install-unit.sh" "$REPO/scripts/install-sudoers.sh" "$REPO/scripts/install-upsmon.sh" "$FULL/scripts/"
 echo '# test config' > "$FULL/config.toml"
 cat > "$FULL/bin/ssh" <<EOF
 #!/usr/bin/env bash
@@ -238,7 +249,7 @@ check "--help: usage, no calls"         '[[ $CODE == 0 && $OUT == *"--site NAME"
 CHK="$WORK/chk"
 mkdir -p "$CHK/scripts" "$CHK/bin"
 cp "$REPO/deploy.sh" "$REPO/deploy-sites.sh" "$REPO/ups-mqtt.service" "$CHK/"
-cp "$REPO/scripts/install-unit.sh" "$REPO/scripts/install-sudoers.sh" "$CHK/scripts/"
+cp "$REPO/scripts/install-unit.sh" "$REPO/scripts/install-sudoers.sh" "$REPO/scripts/install-upsmon.sh" "$CHK/scripts/"
 echo '# test config' > "$CHK/config.toml"
 cat > "$CHK/bin/ssh" <<EOF
 #!/usr/bin/env bash
@@ -395,8 +406,10 @@ OUT=$(cd "$CHK" && TMPDIR="$WORK/chktmp" PATH="$CHK/bin:$PATH" bash ./deploy.sh 
 check "--dry-run: same as --check"      '[[ $OUT == *"Ready to deploy"* ]]'
 check "  …staging removed"              '[[ -z "$(ls -A "$WORK/chktmp")" ]]'
 
+# --check with an installer is that installer's --check (above), never a
+# deploy check: it builds nothing.
 run --check --install-unit --host pi@host
-check "--check with an install: exit 2" '[[ $CODE == 2 && $OUT == *"--check reports on a deploy"* && -z $CALLS ]]'
+check "--check with an install: no build" '[[ $CODE == 0 && $CALLS != *"== go"* && $CALLS == *"install-unit.sh --check" ]]'
 run --check
 check "--check, no host: exit 2"        '[[ $CODE == 2 && $OUT == *"name the host"* && -z $CALLS ]]'
 
