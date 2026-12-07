@@ -16,7 +16,33 @@ and copies its recorder to the host.
 | [`persist-journal.sh`](persist-journal.sh) | Keep the systemd journal across power loss on Raspberry Pi OS. | yes (`--check`: no) |
 | [`install-unit.sh`](install-unit.sh) | Bring the installed systemd unit up to date with the repo's. | yes (`--check`: no) |
 | [`install-sudoers.sh`](install-sudoers.sh) | Install the narrow passwordless-sudo rule `deploy.sh` needs. | yes, even `--check` |
+| [`install-upsmon.sh`](install-upsmon.sh) | Configure NUT's upsmon so the host shuts down cleanly on low battery and comes back afterwards. See below. Run it with `./deploy.sh --install-upsmon --site NAME [--check]`. | yes, even `--check` |
 | [`live-test.sh`](live-test.sh) | Record a live power-cut test (run from your machine; ships [`live-test-watch.sh`](live-test-watch.sh) to the host), then sanitise it for `testdata/`. How to run one: [docs/live-tests.md](../docs/live-tests.md#running-one). Tests: `bash scripts/test/live-test_test.sh`. | no |
+
+## Shut down cleanly when the UPS runs flat
+
+Without upsmon the host just loses power when its UPS runs flat. The Pi did
+this twice (2026-10-13, 2026-11-18): its upsmon had failed at every boot
+because `upsmon.conf` and `upsd.users` were left as the package installed
+them. `install-upsmon.sh` adds a upsd user for upsmon, a `MONITOR` line for
+the UPS, and `POWEROFF_WAIT` in `nut.conf`. Then it starts upsmon and checks
+that it has logged in to upsd.
+
+```bash
+./deploy.sh --install-upsmon --site NAME --check   # what would change; changes nothing
+./deploy.sh --install-upsmon --site NAME           # apply, after a confirmation prompt
+```
+
+On low battery upsmon shuts the host down. At the end of the shutdown, NUT's
+own `nutshutdown` hook tells the UPS to cut its output and restore it when
+mains returns. It then waits `POWEROFF_WAIT` and reboots. So the host does
+not stay halted if mains came back during the shutdown, or if the UPS
+ignored the command. If mains is still off, the UPS dies while the hook
+waits, after the filesystems are read-only.
+
+`deploy.sh --check` reports a failed `nut-monitor`. To test the shutdown
+path on mains, when someone can reach the host if it goes wrong, run
+`sudo upsmon -c fsd`. The host should be back within a few minutes.
 
 ## Keep the journal across a power cut
 

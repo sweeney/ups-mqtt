@@ -13,6 +13,14 @@
 #   ./deploy.sh --install-sudoers --site NAME
 #                                  # install the passwordless-sudo rule this
 #                                  # script needs (asks first, needs sudo)
+#   ./deploy.sh --install-upsmon --site NAME
+#                                  # configure NUT's upsmon so the host shuts
+#                                  # down on low battery and comes back after
+#                                  # (asks first, needs sudo):
+#                                  # scripts/install-upsmon.sh
+#   ./deploy.sh --install-… --site NAME --check
+#                                  # run that installer's own --check:
+#                                  # what it would change, changing nothing
 #
 #   --site NAME        a site in the local sites file (copy sites.example;
 #                      UPS_MQTT_SITES names another file).  There is no
@@ -45,6 +53,8 @@ while [[ $# -gt 0 ]]; do
                        INSTALL=install-unit.sh ;;
     --install-sudoers) [[ -z "$INSTALL" ]] || { echo "ERROR: one --install-* at a time" >&2; exit 2; }
                        INSTALL=install-sudoers.sh ;;
+    --install-upsmon)  [[ -z "$INSTALL" ]] || { echo "ERROR: one --install-* at a time" >&2; exit 2; }
+                       INSTALL=install-upsmon.sh ;;
     --site)            [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { echo "ERROR: --site needs a name" >&2; exit 2; }
                        [[ -z "$SITE" ]] || { echo "ERROR: --site given twice" >&2; exit 2; }
                        SITE=$2; shift ;;
@@ -58,7 +68,6 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-[[ $CHECK == 0 || -z "$INSTALL" ]] || { echo "ERROR: --check reports on a deploy; the installers have their own (run on the host)" >&2; exit 2; }
 # shellcheck source=deploy-sites.sh
 source ./deploy-sites.sh
 TARGET=$(resolve_target "$SITE" "$HOST") || exit 2
@@ -76,22 +85,26 @@ SETUP_DIR="setup"
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/ups-mqtt-deploy.XXXXXX")
 trap 'rm -rf "${STAGE}"' EXIT
 mkdir "${STAGE}/${SETUP_DIR}"
-cp "${SERVICE}.service" scripts/install-unit.sh scripts/install-sudoers.sh "${STAGE}/${SETUP_DIR}/"
+cp "${SERVICE}.service" scripts/install-unit.sh scripts/install-sudoers.sh scripts/install-upsmon.sh "${STAGE}/${SETUP_DIR}/"
 ship_setup() {
   echo "==> Shipping the unit and installers to ${TARGET}:~/${SERVICE}/${SETUP_DIR}/..."
   scp -q -r "${STAGE}/${SETUP_DIR}" "${TARGET}:~/${SERVICE}/"
 }
 
 # ---------------------------------------------------------------------------
-# --install-unit / --install-sudoers: ship, then run that installer with a
-# terminal so its confirmation prompt (and sudo's password) can ask.  Quoted
-# as one remote command, so ~ is the remote home, not this machine's.
+# --install-unit / --install-sudoers / --install-upsmon: ship, then run that
+# installer with a terminal so its confirmation prompt (and sudo's password)
+# can ask.  Quoted as one remote command, so ~ is the remote home, not this
+# machine's.  With --check, the installer's own --check runs instead: it
+# reads, and changes nothing.
 # ---------------------------------------------------------------------------
 if [[ -n "$INSTALL" ]]; then
   ship_setup
   # Not exec: the EXIT trap must still remove the staging directory.
   rc=0
-  ssh -t "${TARGET}" "sudo bash ~/${SERVICE}/${SETUP_DIR}/${INSTALL}" || rc=$?
+  ARGS=""
+  [[ $CHECK == 0 ]] || ARGS=" --check"
+  ssh -t "${TARGET}" "sudo bash ~/${SERVICE}/${SETUP_DIR}/${INSTALL}${ARGS}" || rc=$?
   exit "${rc}"
 fi
 

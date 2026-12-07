@@ -502,8 +502,9 @@ on the main broker, with a timestamp 14½ minutes wrong.
    … MINSUPPLIES … Edit your upsmon.conf`, i.e. no working `MONITOR` line.
    upsd is fine, so ups-mqtt kept working and nothing in MQTT shows it.
    Two hard power-offs in five weeks. The SD card survived both. The files
-   being written lost their last 10–30 s and ended in NUL padding. Open on
-   the host; `deploy.sh --check` now flags it (below).
+   being written lost their last 10–30 s and ended in NUL padding.
+   `deploy.sh --check` now flags it, and `scripts/install-upsmon.sh` fixes
+   it (below); not yet applied to the Pi.
 2. **ups-mqtt's offline announcement can carry an unsynced time and does
    not say so.** Both the LWT and the snapshot carry a `timestamp`, but
    only the snapshot carries `clock_synced`. After a long cut the LWT is
@@ -557,15 +558,19 @@ testing with someone on site:
 2. a cut with mains restored after the halt but before the battery dies:
    the same must happen.
 
-If the Riello fails test 1, `shutdown.return` cannot be trusted with the
-race. The alternative is not to halt: on LB, stop what writes, sync,
-remount read-only and wait. If mains returns, reboot; if not, the power
-dies on a clean filesystem. That depends on nothing in the UPS, but it is
-more work and needs its own tests.
+NUT already covers the case where the Riello fails test 1. Its shutdown
+hook, `nutshutdown` (installed on the Pi), runs only after upsmon has shut
+the host down for low battery. It commands the UPS, then, if `POWEROFF_WAIT`
+is set in `nut.conf`, sleeps that long and *reboots*. If mains is back and
+the UPS ignored the command, the Pi reboots instead of staying halted. If
+mains is still off, the UPS dies during the sleep, on read-only filesystems.
+This needs nothing from the UPS. It is the alternative above, built in.
 
-Either way the upsmon config is host setup, outside this repo. What this
-repo can do is show the failure: `deploy.sh --check` now reports
-`nut-monitor`, and flags a failed one (`scripts/test/deploy_test.sh`). Run
-against both hosts, it flags the Pi's and passes the broker host's.
+`scripts/install-upsmon.sh` sets this up, with `POWEROFF_WAIT` defaulting
+to 120 s: `./deploy.sh --install-upsmon --site NAME`, after `--check`. It
+adds the upsd user and the `MONITOR` line, and checks that upsmon logs in
+to upsd. `deploy.sh --check` reports `nut-monitor` and flags a failed one.
+Run against both hosts, it flags the Pi's and passes the broker host's.
 (`ups-doctor.sh`, first thought of for this, checks only the macOS host,
-which runs no upsmon.)
+which runs no upsmon.) Test 1 above is still worth running once, to learn
+whether this UPS cycles its output itself or the reboot does the work.
