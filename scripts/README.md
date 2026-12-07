@@ -10,6 +10,7 @@ and copies its recorder to the host.
 |--------|---------|------------|
 | [`ups-doctor.sh`](ups-doctor.sh) | Diagnose and repair the NUT → MQTT chain. Start here. | yes |
 | [`restart-nut-driver.sh`](restart-nut-driver.sh) | Clean restart of the `usbhid-ups` driver alone. | yes |
+| [`install-nut-head.sh`](install-nut-head.sh) | Run NUT built from master on the macOS host, for its request-gap fix for the CyberPower's USB drops (#37); `rollback` undoes it. Tests: `bash scripts/test/install-nut-head_test.sh`. | no (asks for sudo to restart NUT) |
 | [`recover-ups-usb.sh`](recover-ups-usb.sh) | Forces a sleep/wake cycle to re-enumerate USB. Largely superseded — see below. | yes |
 | [`soc-power-probe.sh`](soc-power-probe.sh) | Spot-check real power draw at the SoC, for when `ups.load` reads 0 %. | no |
 | [`persist-journal.sh`](persist-journal.sh) | Keep the systemd journal across power loss on Raspberry Pi OS. | yes (`--check`: no) |
@@ -163,6 +164,26 @@ serving stale data). **Check the USB layer before restarting anything.**
 For the same reason, never `kill` the driver process directly: launchd respawns
 it before macOS has released the device, and it fails with `No matching HID UPS
 found`. Use `bootout` → wait for exit → `bootstrap`.
+
+## NUT from master, for the CyberPower's USB drops
+
+The CyberPower (`0764:0501`) drops off the USB bus every couple of weeks (#37).
+NUT master has `usb_request_min_gap_us` (networkupstools/nut#3814), a minimum
+time between USB requests, 100 µs by default for this device, because it refuses
+a request sent too soon after the last answer and then refuses everything
+(networkupstools/nut#3808). No release has it yet, so:
+
+```bash
+./scripts/install-nut-head.sh --check     # read-only: what is installed and running, and the plan
+./scripts/install-nut-head.sh             # build master, restart NUT, check the gap is in force
+./scripts/install-nut-head.sh rollback    # back to the released bottle
+```
+
+Run it as yourself: Homebrew refuses root, and it asks for sudo only to restart
+the two LaunchDaemons. No `ups.conf` change is needed; the driver applies the
+default and reports `driver.parameter.usb_request_min_gap_us`. It pins `nut`,
+so `brew upgrade` leaves it alone until a release has the fix. Judge it over
+six weeks or more without a drop (#37).
 
 ## recover-ups-usb.sh is now mostly a diagnostic
 

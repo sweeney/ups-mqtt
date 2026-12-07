@@ -37,7 +37,7 @@ internal/mqtttest/bridge/      mirror of the production local-broker and bridge 
 docs/live-tests.md             write-ups of live power-cut tests on real hardware (how: scripts/live-test.sh)
 testdata/live-tests/<date>/    their raw captures (sanitised), the source for fixtures
 scripts/                       host tooling (ups-doctor, install-unit, install-sudoers,
-                               persist-journal, live-test); tests in scripts/test/
+                               install-nut-head, persist-journal, live-test); tests in scripts/test/
 deploy.sh, first-install.sh    build and ship to a Linux host: --site NAME (deploy-sites.sh
                                reads the gitignored sites file; sites.example) or --host;
                                deploy.sh --check reports first, read-only, including
